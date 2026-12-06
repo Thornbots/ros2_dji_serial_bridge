@@ -11,7 +11,7 @@ float32 x          # chassis X position  (metres)
 float32 y          # chassis Y position  (metres)
 float32 vel_x      # chassis X velocity  (m/s)
 float32 vel_y      # chassis Y velocity  (m/s)
-float32 head_pitch # gimbal pitch (radians); sentry: world aim pitch, see UART_PROTOCOL.md
+float32 head_pitch # gimbal world aim pitch (radians, down positive), see UART_PROTOCOL.md
 float32 head_yaw   # gimbal yaw (radians), CCW-positive from above
 
 # Chassis heading in the world, same sense and zero as head_yaw (thornbots_pkg's
@@ -22,7 +22,7 @@ float32 chassis_yaw_rate  # rad/s
 
 # Which source produced x/y/vel_x/vel_y, reported with every pose so the
 # answer always matches the values it arrived with. head_pitch/head_yaw are
-# gimbal encoder values and are unaffected by any of these.
+# gimbal IMU-aided values and are unaffected by any of these.
 # See UART_PROTOCOL.md for the wire layout.
 uint8 ODOM_PODS = 0             # odometry pods healthy, best accuracy
 uint8 ODOM_DRIVETRAIN = 1       # drivetrain odometry, degraded by wheel slip

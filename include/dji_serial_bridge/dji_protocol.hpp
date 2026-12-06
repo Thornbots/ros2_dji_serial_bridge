@@ -73,7 +73,7 @@ struct __attribute__((packed)) PosePayload
   float   y;             // chassis Y  (raw aim odom, metres)
   float   vel_x;         // chassis vX (m/s)
   float   vel_y;         // chassis vY (m/s)
-  float   head_pitch;    // gimbal pitch encoder value (radians)
+  float   head_pitch;    // gimbal world aim pitch, down positive (radians)
   float   head_yaw;      // gimbal yaw, field frame (radians)
   uint8_t odom_status;   // odometry source: 0 pods, 1 drivetrain, 2 i2c dead
   // (no data), 3 i2c dead using drivetrain
