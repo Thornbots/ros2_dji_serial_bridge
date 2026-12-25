@@ -526,7 +526,7 @@ type, except sentry PINGs, which are counted.
 | 1 | C | Start mapping | C→J 1, J→C 1, C→J 1, J→C 1; C ignores |
 | 2 | J | Ready at captured start | J→C 2, C→J 2, J→C 2; C echoes again, J ignores |
 | 3 | C | Save asynchronously | C→J 3, J→C 3, C→J 3, J→C 3; C ignores |
-| 4 | J | Mapping / away from start; Done→Mapping after failed Ready save | J→C 4, C→J 4, J→C 4; C echoes again, J ignores |
+| 4 | J | Mapping / away from start; Done→Mapping after a failed Ready save or an incomplete save taken from Ready | J→C 4, C→J 4, J→C 4; C echoes again, J ignores |
 | 6 | J | Setup failed | J→C 6, C→J 6, J→C 6; C echoes again, J ignores |
 | 7 | C | RELOCALIZE applied | C→J 7 only; J never sends or echoes 7 |
 
@@ -587,11 +587,13 @@ runs. Ack means receipt, **never successful save or durable storage**. J treats
 3 as a Ready save only when its last completed even exchange was 2 and its
 local start gate still passes; otherwise it takes an incomplete snapshot.
 After a successful validated save, J may request its opt-in host shutdown
-mechanism. Only when a Ready save fails to start or complete, J sends 4
-to return C from Done to Mapping. J waits for that exchange to complete before
-resuming pose announcements, sending 2 again if its start gate passes; the
-five-second same-number even reuse cooldown still applies. Failed incomplete
-snapshots and shutdown-request failures after a successful save do not trigger this 4.
+mechanism. J sends 4 to return C from Done to Mapping when a Ready save fails to
+start or complete, and when it takes a save as incomplete while a 2 has completed, is
+pending or has timed out with no later acknowledged 4. J waits for that exchange
+before resuming pose announcements, sending 2 again if its start gate passes; the
+five-second same-number even reuse cooldown still applies.
+Failed incomplete snapshots otherwise, and shutdown-request failures after a
+successful save, do not trigger a 4.
 Save failure leaves J running for recovery; snapshots never shut it down.
 In Main, Setup mapping and Mapping, 4 is echoed without changing state;
 Ready to save still transitions to Mapping on 4. Setup transitions to Done on 6;
