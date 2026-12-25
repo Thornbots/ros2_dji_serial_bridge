@@ -94,16 +94,18 @@ copied without clamping; CV_TARGET and TARGET_STATE have the freshness gate belo
 
 ### MCB receive
 
-TARGET_STATE (id 7) goes to its own handler and bypasses the mailbox
-(`UARTCommunication::messageReceiveCallback`). PING (id 5) bypasses it only
-on sentry builds, the only ones that register a PING handler (`drivers.hpp`);
-elsewhere PING uses the mailbox. Every other type shares one
-`mostRecentMessage` slot, which `getMsg` consumes only when the type and
-payload size match its caller. CV_TARGET (sent at 40 Hz even when idle),
-RELOCALIZE and NAV_GOAL contend for it: a frame received before consumption
-overwrites the previous one. There is no queue or application
-acknowledgement; successful Jetson transmission does not prove that the MCB
-applied a command.
+The MCB keeps a separate latest-value mailbox for each of NAV_GOAL, CV_TARGET
+and RELOCALIZE (`JetsonSubsystem::receiveMessage`). A frame replaces only an
+unconsumed frame of its own type; a payload of the wrong size is dropped and
+replaces nothing. An unconsumed NAV_GOAL is dropped after 500 ms and a
+CV_TARGET after 200 ms; RELOCALIZE does not expire. TARGET_STATE (id 7) has two
+mailboxes, so a clear is delivered before a later assignment. PING (id 5) goes
+to the mapping handler on sentry builds and to its own mailbox elsewhere.
+
+There is no queue: of several frames of one type received before consumption,
+only the newest is applied. Only RELOCALIZE is acknowledged (PING 7, sent once
+and not retried); successful Jetson transmission does not prove that the MCB
+applied any other command.
 
 ### NAV_GOAL (id=0) — navigation goal
 
@@ -515,7 +517,8 @@ MCB → Jetson: published on `~/ping_from_mcb`, stamped like POSE. Both
 The MMM application contract below uses the existing payload and UART ID.
 The bridge remains a pure translator; Jetson coordination belongs to the
 in-stack C++ [`mmm` node](../thornbots_pkg/README.md#mcb-mapping-machine).
-[MCB receive](#mcb-receive) can lose frames before consumption.
+[MCB receive](#mcb-receive) keeps only the newest unconsumed frame of each
+type, except sentry PINGs, which are counted.
 
 | number | Origin | Meaning | Exchange (C = MCB, J = Jetson) |
 | --- | --- | --- | --- |
