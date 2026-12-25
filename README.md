@@ -180,6 +180,7 @@ become unhealthy:
 | --- | --- | --- |
 | ERROR | No new bytes | cable, power, or stopped sender |
 | ERROR | New bytes but no new valid frames | baud, framing or CRC mismatch |
+| ERROR | Valid frames arrive, but queued TX bytes do not drain | [dead TX](#dead-tx) |
 | WARN | Valid frames arrive, but CRC failures increase | noisy or corrupt link |
 | OK | Valid frames arrive without new CRC failures | healthy transport |
 
@@ -187,6 +188,26 @@ The first update compares against zero. Missing pose traffic alone does not
 change transport health: inspect `pose_msgs_pub` for unexpected MCB message
 types. Historical CRC failures remain in the counters after health recovers.
 Inspect with `ros2 topic echo /diagnostics` or `rqt_robot_monitor`.
+
+### Dead TX
+
+After a cold boot `ttyTHS1` can accept bytes that never leave the Jetson while
+RX works ([#58](https://github.com/Thornbots/ros2_dji_serial_bridge/issues/58)).
+The bridge checks the output queue (`TIOCOUTQ`) every 50 ms. If queued bytes do
+not shrink for 1 s, it logs an ERROR with the counts, discards the queue, then
+closes, reopens and reconfigures the port. Repeats back off from 1 s to 30 s.
+`tx_reopens` and `tx_short_writes` are in `/diagnostics`.
+
+- An unplugged or unpowered MCB does not trigger it: without flow control the
+  UART shifts bytes out regardless. Nor does one `EAGAIN`.
+- PING echoes are not used. The bridge never originates a PING, and `mmm`
+  sends them only for mapping, so silence is normal.
+- Bytes that leave the kernel queue but never reach the MCB are not detected.
+- Frames sent while the port is closed are dropped, and no frame is retried.
+- Coordinated simulation (`sim_frame_metadata`) disables the check.
+
+The timing policy is [`tx_watchdog.hpp`](include/dji_serial_bridge/tx_watchdog.hpp).
+The boot-time cause is unknown.
 
 ## Usage
 
