@@ -61,6 +61,7 @@
 #include "dji_serial_bridge/crc_dji.hpp"
 #include "dji_serial_bridge/cv_target_freshness.hpp"
 #include "dji_serial_bridge/target_state_wire.hpp"
+#include "dji_serial_bridge/tx_watchdog.hpp"
 
 #ifdef __APPLE__
 // macOS's termios.h stops at B230400, and its speed_t is the rate itself.
@@ -137,6 +138,9 @@ public:
     const auto baudrate = get_parameter("baudrate").as_int();
     // 8N1: 10 bits on the wire per byte.
     byte_wire_ns_ = 10 * 1000000000LL / std::max<int64_t>(baudrate, 1);
+    device_ = device;
+    baudrate_ = static_cast<int>(baudrate);
+    tx_watchdog_ = dji_bridge::TxWatchdog(byte_wire_ns_);
     const auto poll_ms = static_cast<int>(get_parameter("read_poll_ms").as_int());
     enforce_crc_ = get_parameter("enforce_crc").as_bool();
     debug_log_ = get_parameter("debug_log").as_bool();
@@ -386,6 +390,9 @@ private:
   std::atomic<uint64_t> relocalize_msgs_tx_{0};
   std::atomic<uint64_t> ping_msgs_pub_{0};
   std::atomic<uint64_t> ping_msgs_tx_{0};
+  std::atomic<uint64_t> tx_short_writes_{0};
+  std::atomic<uint64_t> tx_reopens_{0};
+  std::atomic<bool> tx_dead_{false};
   // Last raw-aim POSE x/y, cached so relocalize_callback can log it beside
   // the navigation fix (different frames once a navigation offset exists).
   // Written on the serial read thread, read on the executor thread: atomic.
@@ -416,6 +423,8 @@ private:
       status.summary(Status::ERROR, "No bytes received in interval");
     } else if (frames == previous_frames_) {
       status.summary(Status::ERROR, "Bytes received but no valid frames in interval");
+    } else if (tx_dead_.load()) {
+      status.summary(Status::ERROR, "UART TX not draining");
     } else if (crc > previous_crc_) {
       status.summary(Status::WARN, "CRC failures increased in interval");
     } else {
@@ -434,6 +443,8 @@ private:
     status.add("target_state_msgs_tx", target_state_msgs_tx_.load());
     status.add("relocalize_msgs_tx", relocalize_msgs_tx_.load());
     status.add("ping_msgs_tx", ping_msgs_tx_.load());
+    status.add("tx_short_writes", tx_short_writes_.load());
+    status.add("tx_reopens", tx_reopens_.load());
     status.add("silent_polls", silent_polls_.load());
     previous_bytes_ = bytes;
     previous_frames_ = frames;
@@ -534,6 +545,73 @@ private:
     return true;
   }
 
+  static int64_t steady_ns()
+  {
+    return std::chrono::duration_cast<std::chrono::nanoseconds>(
+      std::chrono::steady_clock::now().time_since_epoch()).count();
+  }
+
+  // Read thread only, which alone replaces serial_fd_. Writers see -1 and drop
+  // their frame while the port is closed, so close/open never block them.
+  // Returns true if the port was closed or reopened.
+  bool service_tx()
+  {
+    // Coordinated simulation drains the PTY only at its own steps.
+    if (coordinated_) {return false;}
+    const int64_t now_ns = steady_ns();
+    if (now_ns < next_tx_check_ns_) {return false;}
+    next_tx_check_ns_ = now_ns + 50000000LL;
+
+    int old_fd = -1;
+    int pending = -1;
+    int64_t stalled_ns = 0;
+    {
+      std::lock_guard<std::mutex> lock(write_mutex_);
+      if (serial_fd_ < 0) {
+        if (!tx_watchdog_.retry_due(now_ns)) {return false;}
+      } else {
+        if (::ioctl(serial_fd_, TIOCOUTQ, &pending) != 0) {pending = -1;}
+        const bool reopen = tx_watchdog_.poll(pending, now_ns);
+        const bool was_dead = tx_dead_.exchange(tx_watchdog_.dead());
+        if (was_dead && !tx_watchdog_.dead()) {
+          RCLCPP_INFO(get_logger(), "UART TX is accepting and draining bytes again");
+        }
+        if (!reopen) {return false;}
+        stalled_ns = tx_watchdog_.stalled_ns();
+        old_fd = serial_fd_;
+        serial_fd_ = -1;
+      }
+    }
+    if (old_fd >= 0) {
+      RCLCPP_ERROR(get_logger(),
+        "UART TX dead on '%s': no byte drained for %.1f s (queued=%d B, short writes=%" PRIu64
+        ", reopen attempts=%" PRIu64 "); reopening the port",
+        device_.c_str(), static_cast<double>(stalled_ns) * 1e-9, pending,
+        tx_short_writes_.load(), tx_reopens_.load());
+      // Without this, close() waits up to 30 s for the stuck output to drain.
+      tcflush(old_fd, TCOFLUSH);
+      ::close(old_fd);
+    }
+    int fd = ::open(device_.c_str(), O_RDWR | O_NOCTTY | O_NONBLOCK);
+    if (fd < 0) {
+      RCLCPP_ERROR(get_logger(), "Reopening '%s' failed: %s", device_.c_str(), strerror(errno));
+    } else if (!configure_serial(fd, baudrate_)) {
+      ::close(fd);
+      fd = -1;
+    }
+    const uint64_t attempts = ++tx_reopens_;
+    {
+      std::lock_guard<std::mutex> lock(write_mutex_);
+      serial_fd_ = fd;
+      tx_watchdog_.on_reopen(steady_ns());
+    }
+    if (fd >= 0) {
+      RCLCPP_WARN(get_logger(), "Serial port '%s' reopened (attempt %" PRIu64 ")",
+        device_.c_str(), attempts);
+    }
+    return true;
+  }
+
   // ═══════════════════════════════════════════════════════════════════════
   // Write path — called from subscriber callbacks (executor thread)
   // ═══════════════════════════════════════════════════════════════════════
@@ -606,6 +684,7 @@ private:
     int64_t now_ns)
   {
     std::lock_guard<std::mutex> lock(write_mutex_);
+    if (serial_fd_ < 0) {return false;}  // service_tx() is reopening the port
     if (now_ns < 0) {now_ns = now().nanoseconds();}
     FrameHeader hdr{};
     hdr.head = FRAME_HEAD;
@@ -669,10 +748,18 @@ private:
       }
     }
     ssize_t written = ::write(serial_fd_, frame.data(), frame.size());
-    if (written != static_cast<ssize_t>(frame.size())) {
-      RCLCPP_ERROR(get_logger(),
-                         "send_frame: short write for msg_type=%u (%zd/%zu): %s",
-                         static_cast<unsigned>(msg_type), written, frame.size(), strerror(errno));
+    const int write_errno = errno;
+    const bool complete = written == static_cast<ssize_t>(frame.size());
+    if (written >= 0 || write_errno == EAGAIN) {
+      tx_watchdog_.on_write(written > 0 ? static_cast<size_t>(written) : 0, complete, steady_ns());
+    }
+    if (!complete) {
+      // Never retried: a partial frame's CRC fails at the MCB, which resyncs.
+      ++tx_short_writes_;
+      RCLCPP_ERROR_THROTTLE(get_logger(), log_clock_, 1000,
+        "send_frame: short write for msg_type=%u (%zd/%zu): %s (%" PRIu64 " total)",
+        static_cast<unsigned>(msg_type), written, frame.size(),
+        written < 0 ? strerror(write_errno) : "output queue full", tx_short_writes_.load());
       return false;
     }
     if (coordinated_) {
@@ -695,7 +782,6 @@ private:
     RCLCPP_DEBUG(get_logger(), "read_loop: thread started (poll_ms=%d)", poll_ms);
 
     pollfd pfd{};
-    pfd.fd = serial_fd_;
     pfd.events = POLLIN;
 
     std::vector<uint8_t> rx_buf;
@@ -709,6 +795,12 @@ private:
     static constexpr uint64_t SILENCE_WARN_POLLS = 100;
 
     while (running_.load()) {
+      if (service_tx()) {
+        // A frame cut by the reopen must not swallow the next one.
+        rx_buf.clear();
+        rx_read_ns.clear();
+      }
+      pfd.fd = serial_fd_;  // -1 while a reopen is pending: poll() just waits
       int ret = poll(&pfd, 1, poll_ms);
       if (ret < 0) {
         if (errno == EINTR) {
@@ -1279,7 +1371,12 @@ private:
   int64_t coord_clock_ns_{0};
   rclcpp::TimerBase::SharedPtr coord_timer_;
   rclcpp::node_interfaces::OnSetParametersCallbackHandle::SharedPtr parameter_guard_;
+  std::string device_;
+  int baudrate_{0};
+  // Replaced only by the read thread, under write_mutex_ once it runs.
   int serial_fd_{-1};
+  dji_bridge::TxWatchdog tx_watchdog_{0};  // guarded by write_mutex_
+  int64_t next_tx_check_ns_{0};            // read thread only
   uint8_t tx_seq_{0};
   std::mutex write_mutex_;
   bool enforce_crc_{true};

@@ -29,6 +29,7 @@
 #include "dji_serial_bridge/cv_target_freshness.hpp"
 #include "dji_serial_bridge/dji_protocol.hpp"
 #include "dji_serial_bridge/target_state_wire.hpp"
+#include "dji_serial_bridge/tx_watchdog.hpp"
 
 namespace builtin_interfaces::msg
 {
@@ -95,7 +96,10 @@ public:
   std::atomic<int> clock_reads{0};
   std::atomic<uint64_t> cv_target_msgs_tx_{0};
   std::atomic<uint64_t> target_state_msgs_tx_{0};
-  int serial_fd_{-1};
+  std::atomic<uint64_t> tx_short_writes_{0};
+  dji_bridge::TxWatchdog tx_watchdog_{86805};
+  static int64_t steady_ns() {return 0;}
+  int serial_fd_{3};  // never used: ioctl and write are faked
   uint8_t tx_seq_{0};
   bool coordinated_{false};
   bool tx_queue_{false};
@@ -484,6 +488,13 @@ int main()
   // Other wire types retain their existing unstamped send behavior.
   pending_bytes = 22;
   assert(bridge.send_frame(McbMsgType::PING,
+    reinterpret_cast<const uint8_t *>(&payload), 1));
+  assert(writes == 1);
+  assert(bridge.tx_short_writes_ == 2);
+
+  // While the read thread reopens the port, frames drop without a write.
+  bridge.serial_fd_ = -1;
+  assert(!bridge.send_frame(McbMsgType::PING,
     reinterpret_cast<const uint8_t *>(&payload), 1));
   assert(writes == 1);
 

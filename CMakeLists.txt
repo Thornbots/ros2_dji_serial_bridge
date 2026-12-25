@@ -105,7 +105,16 @@ if(BUILD_TESTING)
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test/test_sim_frame_pty.py
       $<TARGET_FILE:dji_serial_bridge_node>)
   set_tests_properties(test_sim_frame_pty PROPERTIES TIMEOUT 40)
+  # Interposes the serial calls so a pty can act like the dead Tegra UART (#58).
+  add_library(fake_uart SHARED test/fake_uart.cpp)
+  target_link_libraries(fake_uart PRIVATE ${CMAKE_DL_LIBS})
+  add_test(NAME test_dead_tx_reopen
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test/test_dead_tx_reopen.py
+      $<TARGET_FILE:dji_serial_bridge_node> $<TARGET_FILE:fake_uart>)
+  set_tests_properties(test_dead_tx_reopen PROPERTIES TIMEOUT 60)
   find_package(ament_cmake_gtest REQUIRED)
+  ament_add_gtest(test_tx_watchdog test/test_tx_watchdog.cpp)
+  target_include_directories(test_tx_watchdog PRIVATE include)
   ament_add_gtest(test_diagnostic_frames test/test_diagnostic_frames.cpp)
   target_include_directories(test_diagnostic_frames PRIVATE include)
   target_link_libraries(test_diagnostic_frames util)
