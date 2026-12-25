@@ -587,10 +587,11 @@ runs. Ack means receipt, **never successful save or durable storage**. J treats
 3 as a Ready save only when its last completed even exchange was 2 and its
 local start gate still passes; otherwise it takes an incomplete snapshot.
 After a successful validated save, J may request its opt-in host shutdown
-mechanism. J sends 4 to return C from Done to Mapping when a Ready save fails to start or
-complete, and when it takes a save as incomplete while a 2 has completed, is
+mechanism. J sends 4 to return C from Done to Mapping when a Ready save fails to
+start or complete, and when it takes a save as incomplete while a 2 has completed, is
 pending or has timed out with no later acknowledged 4. J waits for that exchange
-before resuming pose announcements; the five-second cooldown still applies.
+before resuming pose announcements, sending 2 again if its start gate passes; the
+five-second same-number even reuse cooldown still applies.
 Failed incomplete snapshots otherwise, and shutdown-request failures after a
 successful save, do not trigger a 4.
 Save failure leaves J running for recovery; snapshots never shut it down.
