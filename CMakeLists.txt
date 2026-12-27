@@ -101,6 +101,10 @@ if(BUILD_TESTING)
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test/test_bridge_health.py
       $<TARGET_FILE:dji_serial_bridge_node>)
   set_tests_properties(test_bridge_health PROPERTIES TIMEOUT 30)
+  add_test(NAME test_read_recovery
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test/test_read_recovery.py
+      $<TARGET_FILE:dji_serial_bridge_node>)
+  set_tests_properties(test_read_recovery PROPERTIES TIMEOUT 60)
   add_test(NAME test_sim_frame_pty
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test/test_sim_frame_pty.py
       $<TARGET_FILE:dji_serial_bridge_node>)

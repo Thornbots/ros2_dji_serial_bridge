@@ -352,9 +352,12 @@ coordinates are in different frames after a correction.
 A dedicated read thread polls the port, scans for `0xA5`, checks CRC-8 over the
 header and CRC-16 over the frame (both dropped on mismatch while `enforce_crc`
 is true), then checks payload length against the struct size before publishing.
+A header announcing more than 128 payload bytes, the longest message, is a false
+head: it is skipped without waiting for that many bytes.
 `header.stamp` on both published messages is when the MCB started sending the
 frame: the read time of its last byte less the frame's wire time at `baudrate`
-(10 bits per byte). No MCB clock is on the wire, and the USB-serial latency
+(10 bits per byte), and less the wire time of any bytes read behind it in the same
+`read()`. No MCB clock is on the wire, and the USB-serial latency
 before a read is not taken off. A frame whose send start would precede clock
 zero (bytes read before a simulated clock starts) is dropped with a warning.
 The optional simulation-only [capture metadata interface](README.md#simulation-capture-metadata)

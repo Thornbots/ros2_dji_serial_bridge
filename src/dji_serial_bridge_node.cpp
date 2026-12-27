@@ -551,6 +551,20 @@ private:
       std::chrono::steady_clock::now().time_since_epoch()).count();
   }
 
+  // Read thread only: give up a port that reported an error or hangup. service_tx()
+  // reopens it with the watchdog's backoff.
+  void close_failed_port()
+  {
+    int old_fd;
+    {
+      std::lock_guard<std::mutex> lock(write_mutex_);
+      old_fd = serial_fd_;
+      serial_fd_ = -1;
+    }
+    tcflush(old_fd, TCOFLUSH);
+    ::close(old_fd);
+  }
+
   // Read thread only, which alone replaces serial_fd_. Writers see -1 and drop
   // their frame while the port is closed, so close/open never block them.
   // Returns true if the port was closed or reopened.
@@ -786,7 +800,7 @@ private:
 
     std::vector<uint8_t> rx_buf;
     rx_buf.reserve(512);
-    std::vector<int64_t> rx_read_ns;  // read time of each byte in rx_buf
+    std::vector<int64_t> rx_read_ns;  // latest arrival time of each byte in rx_buf
     rx_read_ns.reserve(512);
     uint8_t chunk[256];
 
@@ -826,6 +840,7 @@ private:
         continue;
       }
 
+      bool failed = false;
       if (pfd.revents & POLLIN) {
         ssize_t n = ::read(serial_fd_, chunk, sizeof(chunk));
         if (n > 0) {
@@ -842,10 +857,14 @@ private:
           }
           silent_polls_.store(0, std::memory_order_relaxed);
           rx_buf.insert(rx_buf.end(), chunk, chunk + n);
-          rx_read_ns.insert(rx_read_ns.end(), static_cast<size_t>(n), now().nanoseconds());
-        } else if (n < 0 && errno != EAGAIN) {
+          // Bytes behind this one in the chunk crossed the wire after it did.
+          const int64_t read_ns = now().nanoseconds();
+          for (ssize_t behind = n - 1; behind >= 0; --behind) {
+            rx_read_ns.push_back(read_ns - behind * byte_wire_ns_);
+          }
+        } else if (n < 0 && errno != EAGAIN && errno != EINTR) {
           RCLCPP_ERROR(get_logger(), "read() error: %s", strerror(errno));
-          break;
+          failed = true;
         }
       }
 
@@ -854,10 +873,16 @@ private:
                              "read_loop: poll() returned error event 0x%x on fd — "
                              "serial device disconnected?",
                              pfd.revents);
-        break;
+        failed = true;
       }
 
       process_rx_buffer(rx_buf, rx_read_ns);
+      if (failed) {
+        if (coordinated_) {break;}  // a simulation session never reconnects
+        close_failed_port();
+        rx_buf.clear();
+        rx_read_ns.clear();
+      }
     }
 
     RCLCPP_INFO(get_logger(),
@@ -866,7 +891,7 @@ private:
   }
 
   // Scan rx_buf for complete, CRC-validated DJI frames and dispatch them.
-  // read_ns runs parallel to buf: when each byte was read.
+  // read_ns runs parallel to buf: the latest each byte can have arrived.
   void process_rx_buffer(std::vector<uint8_t> & buf, std::vector<int64_t> & read_ns)
   {
     static constexpr size_t MIN_FRAME = sizeof(FrameHeader) + 2u;
@@ -899,10 +924,9 @@ private:
         continue;
       }
 
-      // Reject impossible debug lengths before waiting for a potentially huge frame.
-      if (hdr.msgType == static_cast<uint16_t>(McbMsgType::DEBUG) &&
-        hdr.dataLength > DEBUG_MAX_PAYLOAD)
-      {
+      // DEBUG is the longest message. A longer length is a false head that passed the
+      // 8-bit CRC; waiting for up to 65535 bytes would silence the link for 20 s.
+      if (hdr.dataLength > DEBUG_MAX_PAYLOAD) {
         drop(1);
         continue;
       }
