@@ -1029,7 +1029,7 @@ private:
 
   // When the MCB started sending a frame: the read time of its last byte,
   // less the whole frame's wire time. USB-serial latency is not taken off
-  // (unmeasured; thornbots_pkg/AGENTS.md).
+  // (see UART_PROTOCOL.md, the MCB-to-Jetson section).
   rclcpp::Time frame_stamp(int64_t send_start_ns) const
   {
     return rclcpp::Time(send_start_ns, get_clock()->get_clock_type());
