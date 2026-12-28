@@ -207,6 +207,11 @@ closes, reopens and reconfigures the port. Repeats back off from 1 s to 30 s.
 - Frames sent while the port is closed are dropped, and no frame is retried.
 - Coordinated simulation (`sim_frame_metadata`) disables the check.
 
+A port that reports a read error or hangup (an unplugged USB adapter) is closed and
+reopened with the same backoff: at once, then 1 s to 30 s apart, so a port that
+returns after a long absence can take 30 s to come back. It counts in `tx_reopens`.
+Coordinated simulation stops reading instead.
+
 The timing policy is [`tx_watchdog.hpp`](include/dji_serial_bridge/tx_watchdog.hpp).
 The boot-time cause is unknown.
 
