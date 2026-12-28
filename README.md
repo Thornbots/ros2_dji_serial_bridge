@@ -115,7 +115,7 @@ delays on hardware.
 not require chassis yaw. The [POSE chassis-yaw proposal](UART_PROTOCOL.md#proposed-pose-chassis-yaw)
 remains unapplied. The bridge stamp contract is in
 [MCB to Jetson](UART_PROTOCOL.md#mcb--jetson); hardware measurements and
-moving-shooter acceptance are in [ROADMAP track B](../docs/ROADMAP.md#b-hit-while-we-move).
+moving-shooter acceptance are in [ROBOT_TESTS](../docs/ROBOT_TESTS.md#moving-aim).
 
 ## Topics
 
@@ -128,8 +128,8 @@ The node has no opinion on the other end of any of them. `thornbots_pkg`'s
 `mcb_relay` and the CV pipeline connect directly, remapped as needed.
 
 `~/cv_target` carries idle looks only, while the Jetson holds no fresh target;
-`~/target_state` carries the tracker's armor model on every update, with its two
-ages set at the write. The MCB decides aim, fire and detection-age gating (see
+`~/target_state` carries `target_manager`'s assign, update, refresh and clear
+messages, with their two ages set at the write. The MCB decides aim, fire and detection-age gating (see
 [TARGET_STATE](UART_PROTOCOL.md#target_state-id7--tracked-enemy-armor-model)).
 Both expire at the bridge write boundary; see
 [Jetson to MCB freshness](UART_PROTOCOL.md#jetson--mcb-freshness) for clock
@@ -157,7 +157,7 @@ line is silently ignored.
 - `read_poll_ms` (int) : poll() timeout in ms (10 is fine)
 - `enforce_crc` (bool) : drop frames failing CRC (default true)
 - `diag_interval_s` (int) : seconds between diagnostic summaries; 0 disables, negatives are rejected
-- `debug_log` (bool) : log each REF_SYS RX and each PING RX/TX at INFO (default true)
+- `debug_log` (bool) : log REF_SYS RX (at most every 5 s) and each PING RX/TX at INFO (default true)
 
 ## Diagnostics
 
@@ -296,4 +296,5 @@ and the metadata identity when known (zero when unknown); the serial-link
 diagnostic also reports ERROR. No further frames are published in that
 session. The timeout uses wall time even when simulation is paused. Producers
 must detect missing acknowledgments too, since reliable ROS delivery does not
-prove a subscriber was present. Simulator integration is still pending.
+prove a subscriber was present. Sim uses this in its
+[coordinated UART fixtures](../sim/README.md#coordinated-uart-fixtures).

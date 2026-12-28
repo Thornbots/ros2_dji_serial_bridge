@@ -5,8 +5,7 @@ Reference for every message crossing the serial link. Jetson side:
 in the firmware repo.
 
 Wire layout or firmware behavior changes require firmware coordination; see
-[MCB firmware coordination](README.md#mcb-firmware-coordination). The idle-frame
-semantics below leave the wire layout and firmware unchanged.
+[MCB firmware coordination](README.md#mcb-firmware-coordination).
 
 ## Framing
 
@@ -28,7 +27,7 @@ tables below are relative to the payload start; add 7 for the frame offset.
 
 `seq` increments per transmitted frame and is not checked on receive. The
 MCB sends 0 on every frame (`UARTCommunication.cpp:21`). No
-retransmission, acknowledgement or flow control in either direction.
+link-level retransmission, acknowledgement or flow control in either direction.
 
 ## Message types
 
@@ -207,7 +206,7 @@ updates does not suppress estimator updates.
 | Event | Send rule |
 | --- | --- |
 | Assign | Send immediately when the selected track's propagated YOLO confidence reaches the assign threshold and its model passes finite-data sanity checks. No update-count, variance-limit or time-based dwell requirement. |
-| Update | Send immediately for a new confident track id or model drift beyond tolerance; otherwise refresh the confident assigned track at 5 Hz. |
+| Update | Send immediately for a new confident track id or model drift beyond tolerance; otherwise refresh the confident assigned track at 5 Hz while new detections arrive. |
 | Clear | Send immediately when propagated YOLO confidence reaches the lower clear threshold or the selected track is explicitly retired/reset. Clear the previous assignment before waiting for a replacement to qualify. |
 
 For a position-filter reacquisition of the same track id, send a clear before
@@ -354,7 +353,7 @@ header and CRC-16 over the frame (both dropped on mismatch while `enforce_crc`
 is true), then checks payload length against the struct size before publishing.
 A header announcing more than 128 payload bytes, the longest message, is a false
 head: it is skipped without waiting for that many bytes.
-`header.stamp` on both published messages is when the MCB started sending the
+`header.stamp` on every published message is when the MCB started sending the
 frame: the read time of its last byte less the frame's wire time at `baudrate`
 (10 bits per byte), and less the wire time of any bytes read behind it in the same
 `read()`. No MCB clock is on the wire, and the USB-serial latency
@@ -536,6 +535,8 @@ type, except sentry PINGs, which are counted.
 Only C owns the states. Main --1--> Setup mapping --2--> Ready to save;
 Ready to save --4--> Mapping --2--> Ready to save. Ready to save --3--> Done;
 Done --4--> Mapping. Setup mapping --6--> Done.
+Stale Pico odometry latches any active state into
+[OdomFault](../firmware/MCBV3/README.md#mcb-mapping-machine-sentry) until restart.
 Mapping --3--> Save incomplete, immediately back to Mapping. Setup disables
 drive and looks forward. Ready gives green LED/1 Hz beep, forward head and
 slow drive capped at 0.4 m/s. Mapping locks the forward head and uses the same
@@ -613,7 +614,8 @@ The hosted fixture and Renode board adapter's `MCB3` motor/sensor pipe belongs t
 [sim hardware fixture](../sim/README.md#mcb-emulator). It does not add a UART
 message or change any payload, baud rate or stamp contract here.
 
-`PanelDetection`, `PanelDetectionArray` and `TargetState` are ROS-internal,
+`PanelDetection`, `PanelDetectionArray`, `ArmorKeypoints` and
+`ArmorKeypointsArray` are ROS-internal,
 travelling between `thornbots_pkg` and the CV pipeline.
 
 `FireCommand` is gone as of 2026-09-20: it was merged into `CVTarget` as
