@@ -22,6 +22,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import tty
 
 from dji_serial_bridge.msg import RefSysStatus, RobotPose
 from geometry_msgs.msg import PointStamped
@@ -61,6 +62,7 @@ def open_port(link):
     """Put a new pty behind the device link; return its master and slave."""
     master, slave = pty.openpty()
     os.set_blocking(master, False)
+    tty.setraw(slave)  # no echo into the wire before the bridge configures it
     os.symlink(os.ttyname(slave), link + '.new')
     os.replace(link + '.new', link)
     return master, slave
