@@ -21,8 +21,7 @@
 
 namespace dji_bridge
 {
-// Wrap to [-pi, pi) as a float: a double just below pi must not round up to
-// float pi, which is outside the contract's interval.
+// Wrap to [-pi, pi) as a float: a double just below pi must not round up to float pi.
 inline float wrap_yaw(double yaw)
 {
   constexpr double kPi = 3.14159265358979323846;
@@ -37,7 +36,6 @@ inline float wrap_yaw(double yaw)
   return f >= static_cast<float>(kPi) ? -static_cast<float>(kPi) : f;
 }
 
-// round(clamp(c, 0, 1) * 255); NaN maps to 0.
 inline uint8_t confidence_to_u8(double c)
 {
   if (!(c > 0.0)) {
@@ -49,8 +47,7 @@ inline uint8_t confidence_to_u8(double c)
   return static_cast<uint8_t>(std::lround(c * 255.0));
 }
 
-// Field copy of a dji_serial_bridge/msg/TargetState; both ages stay 0 until
-// the final write boundary sets them from one clock read.
+// Both ages stay 0 until the final write boundary sets them.
 template<typename Msg>
 inline TargetStatePayload pack_target_state(const Msg & m)
 {

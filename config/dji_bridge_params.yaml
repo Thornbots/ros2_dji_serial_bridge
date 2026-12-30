@@ -1,34 +1,14 @@
-# NOTE: the top-level key below intentionally uses the ROS 2 wildcard "/**"
-# instead of a specific node name. This file previously used
-# "mcb_serial_bridge:", which never matched the node's actual name
-# ("dji_serial_bridge", per dji_bridge.launch.py and the node's constructor),
-# so every parameter here was silently ignored at runtime and the bridge
-# always ran with hardcoded defaults regardless of what you set below.
-# "/**" applies to whichever node loads this file, and stays correct even
-# if the node is later renamed or remapped into a namespace.
+# Keep the "/**" key: a node name that stops matching silently drops every value here.
 /**:
   ros__parameters:
-    # Serial device.  On Jetson: /dev/ttyTHS1 (onboard UART)
-    # or /dev/ttyUSB0 / /dev/sllidar for CP210x USB adapters.
     device: /dev/ttyTHS1
 
-    # Baud rate in bits-per-second.
-    # Must match the MCB firmware (UARTCommunication driver).
-    # Supported values: 115200, 230400, 460800, 921600, 2000000, 4000000
-    # Default 115200 is safe for all adapters (CP210x, Type-C, onboard).
+    # Must match the MCB firmware's UARTCommunication.
     baudrate: 115200
 
-    # Milliseconds to block inside poll() waiting for incoming serial bytes.
-    # Lower → lower latency from MCB to ROS; 10 ms is a good default.
     read_poll_ms: 10
 
-    # Drop frames whose CRC-8 (header) or CRC-16 (full frame) does not match.
-    # Set to false only for debugging raw byte traffic.
     enforce_crc: true
 
-    # How often (seconds) to print the diagnostic stats summary (bytes
-    # received, valid frames, CRC errors, pub/sub counts) to the console.
-    # Set to 0 to disable; negative values are rejected.
-    # see README.md for the diagnostic decision table
     diag_interval_s: 5
     debug_log: true

@@ -2,7 +2,7 @@
 
 Reference for every message crossing the serial link. Jetson side:
 `include/dji_serial_bridge/dji_protocol.hpp`. MCB side: `JetsonSubsystem.hpp`
-in the firmware repo.
+in the firmware repo ([MCBV3](../firmware/MCBV3/README.md)).
 
 Wire layout or firmware behavior changes require firmware coordination; see
 [MCB firmware coordination](README.md#mcb-firmware-coordination).
@@ -26,7 +26,7 @@ Header 7 bytes, trailer 2, frame size `payload + 9`. Payload offsets in the
 tables below are relative to the payload start; add 7 for the frame offset.
 
 `seq` increments per transmitted frame and is not checked on receive. The
-MCB sends 0 on every frame (`UARTCommunication.cpp:21`). No
+MCB sends 0 on every frame (`UARTCommunication.cpp`). No
 link-level retransmission, acknowledgement or flow control in either direction.
 
 ## Message types
@@ -42,8 +42,7 @@ link-level retransmission, acknowledgement or flow control in either direction.
 | 6 | `DEBUG` | MCB → Jetson | opaque bytes | 0–128 | `~/debug` | `dji_serial_bridge/msg/DebugBlob` | caller-driven, best effort |
 | 7  | `TARGET_STATE` | Jetson → MCB | `TargetStatePayload` | 80 | `~/target_state` | `dji_serial_bridge/msg/TargetState` | managed events + 5 Hz refresh |
 
-Each message is named after its topic, and its payload fields after the ROS
-fields they carry. IDs 0-7 match `enum UartMessage` in the firmware's
+IDs 0-7 match `enum UartMessage` in the firmware's
 `JetsonSubsystem.hpp`. Topics are in the node's private namespace:
 `~/nav_goal` is `/dji_serial_bridge/nav_goal` unless remapped. The firmware
 sends nine POSE then one REF_SYS on one 10 ms timer.
@@ -193,10 +192,9 @@ The bridge sets both ages at the final write boundary
 
 #### Target assignment, update and clear
 
-The payload is 80 bytes (id 7), with explicit assignment/release flags. Reflash
-the MCB with matching Jetson packages and update the sim MCB emulator/stand-in
-together. There is one current protocol, with no old-format fallback or flag
-negotiation. Equal payload sizes cannot detect a semantic mismatch.
+There is no old-format fallback or flag negotiation, and equal payload sizes
+cannot detect a semantic mismatch: change the MCB, the Jetson packages and the
+sim MCB emulator/stand-in together.
 
 The Jetson [target manager](../thornbots_pkg/README.md#target_manager)
 owns these decisions; the bridge translates one manager message to one frame.
@@ -216,46 +214,35 @@ radii to validate frames independently.
 
 Assignment confidence is the selected robot's propagated YOLO detection score,
 as defined at its [tracker/manager implementation home](../thornbots_pkg/README.md#propagated-yolo-confidence).
-Use an assign threshold of **0.60** and a lower clear threshold of **0.40** as
-initial tuning values: assign at `C >= 0.60`, clear at `C <= 0.40`, and retain
-the existing assignment between them. An unassigned track in that band stays
+Assign at `C >= 0.60`, clear at `C <= 0.40`, and retain the existing assignment
+between them (`assign_confidence`, `clear_confidence`). An unassigned track in that band stays
 unassigned. There is no EKF convergence/update-count gate or covariance magnitude
 limit. Keep a sanity check for finite model/covariance fields and nonnegative
 variance diagonals; invalid numerical state cannot be assigned and clears an
 existing assignment immediately. Finite covariance is a data-integrity check,
-not a confidence estimate. Parameter declarations belong in source; validate
-the initial YOLO thresholds and decay against recorded detections and benches.
+not a confidence estimate.
 
 For drift, propagate the last model sent using the MCB's constant-acceleration,
 rigid-spin model, starting at its carried state stamp. Compare it with the current
 estimate at the same time in raw aim `odom`. The resend tolerance is **20 mm**:
 take the maximum center or corresponding-panel position difference both now and
 200 ms ahead, so velocity, acceleration and spin disagreement can also trigger
-an early update when the maximum exceeds 20 mm. For an otherwise matching
-model, the 200 ms comparison converts isolated errors to that displacement:
-
-- Velocity error: `0.020 / 0.200 = 0.1 m/s`.
-- Acceleration error: `2 * 0.020 / 0.200² = 1 m/s²`.
-- Spin-rate error at 0.2 m armor radius:
-  `0.020 / (0.2 * 0.200) = 0.5 rad/s`, or about 0.1 m/s at the panel.
-
-With detector noise this sends on most detector frames (about 60 Hz, 89-byte
-frames: roughly half of the 115200 baud Jetson → MCB link). The former 100 mm
-tolerance let the MCB's held model sit off a 67.5 mm panel half-width; in sim
-`mcb_match` the gimbal chased a staircase of ~7 cm aim-point jumps every ~50 ms
-while driving ([measurements](../docs/investigations/drive-gimbal-tracking-2026-11-28.html)).
+an early update. With detector noise this sends on most detector frames, about
+half of the 115200 baud Jetson → MCB link. Don't raise it toward 100 mm: the
+MCB's held model then sits off a 67.5 mm panel half-width and the gimbal chases
+a staircase of aim jumps.
 Match panel identities geometrically across tracker panel
 handoffs; compare the four-panel model, not an arbitrary `k=0` label. If the MCB
 adopts Singer decay, update this comparison to match. Reset the comparison
 baseline only when emitting a frame; do not compare against the previous
-detector update. No UART acknowledgement/retry mechanism is added.
+detector update.
 
 Flags at offset 79:
 
 | Bit | Meaning |
 | --- | --- |
 | 0 | `valid`: an assigned, confident model; set on assign, update and refresh |
-| 1 | `type_c_based_patrol`: existing firmware patrol permission |
+| 1 | `type_c_based_patrol`: firmware patrol permission |
 | 2 | `clear`: explicit release of the held target; takes precedence over `valid` |
 | 3–7 | Reserved, sent as zero |
 
@@ -274,7 +261,7 @@ such prediction must carry covariance forward too. A refresh cannot restamp old
 data and claim a new detection. The bridge computes ages at the write boundary;
 it does not decide confidence, propagate the model or create clears on expiry.
 Clear is a newly created decision, so its fresh header uses decision time and
-its detection age is zero and ignored. Apply the existing header freshness check to
+its detection age is zero and ignored. The header freshness check applies to
 clears too, without requiring a detection stamp or usable target geometry.
 
 In TRACKING AND SHOOTING, the MCB propagates from `state_age_ms` plus the
@@ -339,8 +326,7 @@ refreshes valid fixes periodically. After applying a fix, the MCB sends PING 7.
 A late acknowledgement cannot identify a particular fix: PING has no sequence
 field.
 The maintained [relay policy](../thornbots_pkg/README.md#mcb_relay) owns the
-thresholds and timing estimates. Payload fields and firmware interpretation
-are unchanged.
+thresholds and timing estimates.
 The node logs every transmission beside the latest raw `~/pose`; those
 coordinates are in different frames after a correction.
 
@@ -408,9 +394,8 @@ pods, ERROR into 2, WARN into 1 or 3.
 ### Proposed: POSE chassis yaw
 
 Not applied: the bytes above are what both sides send today. `RobotPose`
-already has `chassis_yaw` and `chassis_yaw_rate`, published as 0. Proposed
-2026-09-29, to agree with the firmware side; see
-[aim and navigation frames](README.md#aim-and-navigation-frames):
+already has `chassis_yaw` and `chassis_yaw_rate`, published as 0. Current
+heading-fixed aiming does not need them. The proposal:
 
 | Off | Size | Type    | Field              | Meaning                                    |
 |-----|------|---------|--------------------|--------------------------------------------|
@@ -516,7 +501,6 @@ MCB → Jetson: published on `~/ping_from_mcb`, stamped like POSE. Both
 |-----|------|---------|----------|---------------|
 | 0   | 1    | uint8   | `number` | `Ping.number` |
 
-The MMM application contract below uses the existing payload and UART ID.
 The bridge remains a pure translator; Jetson coordination belongs to the
 in-stack C++ [`mmm` node](../thornbots_pkg/README.md#mcb-mapping-machine).
 [MCB receive](#mcb-receive) keeps only the newest unconsumed frame of each
@@ -542,8 +526,8 @@ drive and looks forward. Ready gives green LED/1 Hz beep, forward head and
 slow drive capped at 0.4 m/s. Mapping locks the forward head and uses the same
 drive cap. Done disables drive and permits power-off, with no head-down pose.
 C replies to 0 only in Main;
-it ignores 0 elsewhere. Zero is the one exception to always-ack by prior user
-decision and never changes state. Unknown numbers are ignored, never echoed.
+it ignores 0 elsewhere. Zero is the one exception to always-ack and never
+changes state. Unknown numbers are ignored, never echoed.
 After applying RELOCALIZE, C waits up to 100 ms for an idle UART to send 7; a
 failed or partial write is not retried. Pending acknowledgements coalesce if
 another fix is applied while waiting.
@@ -596,7 +580,7 @@ start or complete, and when it takes a save as incomplete while a 2 has complete
 pending or has timed out with no later acknowledged 4. J waits for that exchange
 before resuming pose announcements, sending 2 again if its start gate passes; the
 five-second same-number even reuse cooldown still applies.
-Failed incomplete snapshots otherwise, and shutdown-request failures after a
+Other failed incomplete snapshots, and shutdown-request failures after a
 successful save, do not trigger a 4.
 Save failure leaves J running for recovery; snapshots never shut it down.
 In Main, Setup mapping and Mapping, 4 is echoed without changing state;
@@ -617,12 +601,3 @@ message or change any payload, baud rate or stamp contract here.
 `PanelDetection`, `PanelDetectionArray`, `ArmorKeypoints` and
 `ArmorKeypointsArray` are ROS-internal,
 travelling between `thornbots_pkg` and the CV pipeline.
-
-`FireCommand` is gone as of 2026-09-20: it was merged into `CVTarget` as
-`fire` + `delay_ms`, and `CV_TARGET` (id=1) grew `stamp_ms` so the delay had a
-reference the MCB could age. `CvTargetPayload` went 17 → 23 bytes, then 19 on
-2026-10-02 when `confidence` went (every frame is an aim point), then 15 on
-2026-10-03 when `stamp_ms` went to match `position-based-cv`'s `CvTarget`.
-
-Same two-repos-one-change rule as every other wire edit; see README.md's "MCB
-firmware coordination".

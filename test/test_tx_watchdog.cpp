@@ -23,7 +23,6 @@ namespace
 constexpr int64_t kMs = 1000000LL;
 constexpr int64_t kByteNs = 10 * 1000000000LL / 115200;
 
-// A UART whose queue drains at the wire rate, or not at all when dead.
 struct Link
 {
   TxWatchdog dog{kByteNs};
@@ -31,7 +30,6 @@ struct Link
   bool dead = false;
   int reopens = 0;
 
-  // One 50 ms check period with `frames` 17-byte frames offered.
   void step(int frames)
   {
     for (int i = 0; i < frames; ++i) {
@@ -52,12 +50,11 @@ struct Link
 
 TEST(TxWatchdog, DrainingLinkNeverReopensEvenWhenOverloaded)
 {
-  // An absent MCB is this case too: the UART has no flow control.
   Link link;
   for (int i = 0; i < 20 * 60; ++i) {
     link.step(3);
   }
-  for (int i = 0; i < 20 * 60; ++i) {  // 3x the wire rate: EAGAIN every step
+  for (int i = 0; i < 20 * 60; ++i) {
     link.step(100);
   }
   EXPECT_EQ(link.reopens, 0);
@@ -74,8 +71,8 @@ TEST(TxWatchdog, DeadFromOpenIsCaughtLongBeforeTheQueueFills)
     ++steps;
   }
   EXPECT_EQ(link.reopens, 1);
-  EXPECT_LE(steps, 22);  // ~1 s, against ~28 s on the robot
-  EXPECT_TRUE(link.dog.dead());  // until bytes move
+  EXPECT_LE(steps, 22);
+  EXPECT_TRUE(link.dog.dead());
   link.dead = false;
   link.step(1);
   EXPECT_FALSE(link.dog.dead());
@@ -113,9 +110,9 @@ TEST(TxWatchdog, UnknownQueueNeedsRepeatedFailuresAcrossTheWindow)
   for (const int64_t pending : {int64_t{0}, int64_t{-1}}) {
     TxWatchdog dog{kByteNs};
     int64_t now = 5000 * kMs;
-    dog.on_write(0, false, now);  // one transient EAGAIN
+    dog.on_write(0, false, now);
     EXPECT_FALSE(dog.poll(pending, now + 10000 * kMs));
-    dog.on_write(17, true, now);  // success clears it
+    dog.on_write(17, true, now);
     for (int i = 0; i < 3; ++i) {
       dog.on_write(0, false, now);
     }

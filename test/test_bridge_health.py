@@ -11,7 +11,6 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
-"""PTY integration: health recovery, exact counters and first-visible throttled logs."""
 
 import os
 from pathlib import Path
@@ -83,7 +82,6 @@ with tempfile.TemporaryFile(mode='w+') as output:
     try:
         spin_until(lambda: any(level == 2 and 'No bytes' in text
                                for level, text, _ in observations))
-        # Exactly 30 frames of each kind and 30 errors of each CRC kind.
         ref = frame(3, struct.pack('<BHHBfB', 1, 100, 200, 3, 0.0, 0))
         ping = frame(5, bytes([1]))
         bad8 = bytearray(ping)
@@ -111,7 +109,6 @@ with tempfile.TemporaryFile(mode='w+') as output:
         send_for(b'garbage')
         assert any(level == 2 and 'no valid frames' in text
                    for level, text, _ in observations), observations
-        # All suppressed samples remain in counters, with first logs visible.
         output.seek(0)
         text = output.read()
         for sample in ('[ref_sys RX', 'CRC8 mismatch', 'CRC16 mismatch'):

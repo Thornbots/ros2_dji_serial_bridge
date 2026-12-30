@@ -1,6 +1,4 @@
-# PING (id=5), either direction. Number semantics are in UART_PROTOCOL.md.
-# From the MCB, header.stamp is when the MCB started sending the frame, as in
-# RobotPose. To the MCB, the header is not sent.
+# Numbers: UART_PROTOCOL.md. stamp = MCB send start when received; not sent to the MCB.
 std_msgs/Header header
 
 uint8 number

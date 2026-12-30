@@ -8,7 +8,6 @@ if(CMAKE_COMPILER_IS_GNUCXX OR CMAKE_CXX_COMPILER_ID MATCHES "Clang")
   add_compile_options(-Wall -Wextra -Wpedantic)
 endif()
 
-# ── Find dependencies ──────────────────────────────────────────────────────────
 find_package(ament_cmake        REQUIRED)
 find_package(rclcpp             REQUIRED)
 find_package(diagnostic_updater REQUIRED)
@@ -20,7 +19,6 @@ find_package(rosgraph_msgs     REQUIRED)
 find_package(rosidl_default_generators REQUIRED)
 find_package(yaml-cpp REQUIRED)
 
-# ── Generate custom messages ───────────────────────────────────────────────────
 rosidl_generate_interfaces(${PROJECT_NAME}
   "msg/SimFrameMetadata.msg"
   "msg/SimFrameAck.msg"
@@ -37,10 +35,8 @@ rosidl_generate_interfaces(${PROJECT_NAME}
   DEPENDENCIES std_msgs geometry_msgs builtin_interfaces
 )
 
-# Make generated headers available before the executable target is defined.
 ament_export_dependencies(rosidl_default_runtime)
 
-# ── Bridge node executable ─────────────────────────────────────────────────────
 add_executable(dji_serial_bridge_node
   src/dji_serial_bridge_node.cpp
   src/crc_dji.cpp
@@ -61,7 +57,6 @@ ament_target_dependencies(dji_serial_bridge_node
   rosgraph_msgs
 )
 
-# Link the generated message type-support to the executable.
 rosidl_get_typesupport_target(cpp_typesupport_target
   ${PROJECT_NAME} "rosidl_typesupport_cpp")
 target_link_libraries(dji_serial_bridge_node "${cpp_typesupport_target}")
@@ -73,7 +68,6 @@ target_include_directories(test_bridge PRIVATE include)
 ament_target_dependencies(test_bridge rclcpp)
 target_link_libraries(test_bridge "${cpp_typesupport_target}" yaml-cpp)
 
-# ── Install ────────────────────────────────────────────────────────────────────
 install(TARGETS dji_serial_bridge_node serial_debug test_bridge
   DESTINATION lib/${PROJECT_NAME}
 )
@@ -86,7 +80,6 @@ install(DIRECTORY config launch
   DESTINATION share/${PROJECT_NAME}
 )
 
-# ── Tests ──────────────────────────────────────────────────────────
 if(BUILD_TESTING)
   find_package(Python3 REQUIRED COMPONENTS Interpreter)
   add_test(NAME test_cv_target_boundary
@@ -109,7 +102,6 @@ if(BUILD_TESTING)
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test/test_sim_frame_pty.py
       $<TARGET_FILE:dji_serial_bridge_node>)
   set_tests_properties(test_sim_frame_pty PROPERTIES TIMEOUT 40)
-  # Interposes the serial calls so a pty can act like the dead Tegra UART (#58).
   add_library(fake_uart SHARED test/fake_uart.cpp)
   target_link_libraries(fake_uart PRIVATE ${CMAKE_DL_LIBS})
   add_test(NAME test_dead_tx_reopen
@@ -127,7 +119,6 @@ if(BUILD_TESTING)
     src/crc_dji.cpp
     include/dji_serial_bridge/crc_dji.hpp
   )
-  # Model GoogleTest macros explicitly while analyzing every existing source file.
   find_package(ament_cmake_cppcheck REQUIRED)
   ament_cppcheck(LIBRARIES googletest INCLUDE_DIRS include EXCLUDE ${AMENT_LINT_AUTO_FILE_EXCLUDE})
   list(APPEND AMENT_LINT_AUTO_EXCLUDE ament_cmake_cppcheck)

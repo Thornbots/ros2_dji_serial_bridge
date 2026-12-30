@@ -99,7 +99,6 @@ int main()
   assert(bridge.publisher.messages.size() == 3);
   feed(frame(std::vector<uint8_t>(DEBUG_MAX_PAYLOAD + 1, 0x81)));
   assert(bridge.publisher.messages.size() == 3);
-  // A huge declared length must not block the following valid frame.
   auto oversized = frame({});
   oversized[1] = 0xff;
   oversized[2] = 0xff;

@@ -12,16 +12,6 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""
-dji_bridge.launch.py — Launch the Jetson <-> ROS 2 serial bridge.
-
-dji_serial_bridge_node translates between the DJI-framed UART protocol and
-ROS topics for its message types (nav_goal, cv_target, target_state, pose,
-ref_sys, relocalize, ping, debug). It has no opinion on where those topics' other ends come
-from. Override parameters from the command line
-(e.g. device:=/dev/ttyUSB0); see README.md for a full example.
-"""
-
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument
 from launch.substitutions import LaunchConfiguration, PathJoinSubstitution
