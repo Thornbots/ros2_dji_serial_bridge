@@ -32,8 +32,7 @@ inline uint8_t crc8(const uint8_t * data, std::size_t size)
   }
   return crc;
 }
-// Preserve serial_debug.py's repeated 16-entry table for diagnostic parity.
-// This is not the production bridge's DJI CRC16; see README.md#usage.
+// Not the DJI CRC16, on purpose: see README.md#constraints.
 inline uint16_t crc16(const uint8_t * data, std::size_t size)
 {
   constexpr std::array<uint16_t, 16> table = {

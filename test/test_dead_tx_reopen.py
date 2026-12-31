@@ -11,7 +11,6 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
-"""PTY integration for #58: TX that never drains is reopened; healthy links are not."""
 
 import os
 import pty
@@ -45,7 +44,6 @@ def frame(kind, payload):
 
 
 def nav_goals(data):
-    """Split the wire bytes into NAV_GOAL x values; anything else fails."""
     assert len(data) % 17 == 0, f'partial frame on the wire: {len(data)} bytes'
     values = []
     for i in range(0, len(data), 17):
@@ -57,7 +55,6 @@ def nav_goals(data):
 
 
 def run_case(node, seconds, read_wire=True, **fake):
-    """Publish numbered goals at ~50 Hz; return goals sent, wire bytes, values, log."""
     status = {}
 
     def receive(message):
@@ -117,7 +114,6 @@ def run_case(node, seconds, read_wire=True, **fake):
 rclpy.init()
 test_node = rclpy.create_node('dead_tx_test')
 try:
-    # Dead for the first two opens, as after a cold boot; the third one works.
     sent, wire, status, log = run_case(test_node, 5, DEAD_OPENS=2)
     values = nav_goals(wire)
     assert values, f'no goal of {sent} reached the wire'
@@ -128,17 +124,15 @@ try:
     assert 'UART TX not draining' in status['messages'], status
     assert values[-1] == sent - 1, (values, sent)
     assert values == list(range(values[0], sent)), values
-    assert status['ref_sys_msgs_pub'] > 150, status  # RX survived both reopens
+    assert status['ref_sys_msgs_pub'] > 150, status
     assert status['crc8_errors'] + status['crc16_errors'] == 0, status
     print(f'PASS dead TX: 2 reopens, then goals {values[0]}..{values[-1]} arrived whole')
 
-    # MCB off or absent: nobody reads, the driver still takes every byte.
     sent, _, status, log = run_case(test_node, 3, read_wire=False)
     assert status['tx_reopens'] == 0 and 'UART TX dead' not in log, (status, log)
     assert status['nav_goal_msgs_tx'] == sent, (status, sent)
     print('PASS absent MCB: no reopen')
 
-    # One transient EAGAIN loses exactly that frame: no retry, no reopen.
     sent, wire, status, log = run_case(test_node, 3, EAGAIN_AT=20)
     assert status['tx_reopens'] == 0 and status['tx_short_writes'] == 1, (status, log)
     assert nav_goals(wire) == [n for n in range(sent) if n != 19], (sent, nav_goals(wire))

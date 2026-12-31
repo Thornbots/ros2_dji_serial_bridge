@@ -12,14 +12,6 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// dji_serial_bridge_node.cpp
-//
-// ROS 2 node that bridges the Jetson-side DJI-framed UART protocol (MCB)
-// with ROS topics, handling all seven message types defined in
-// dji_protocol.hpp. Topics live in the node's private namespace
-// (e.g. ~/nav_goal), so remap them in a launch file as needed.
-// Parameters are in config/dji_bridge_params.yaml.
-// see UART_PROTOCOL.md for the wire formats, README.md for parameters
 #include <fcntl.h>
 #include <poll.h>
 #include <sys/stat.h>
@@ -64,16 +56,12 @@
 #include "dji_serial_bridge/tx_watchdog.hpp"
 
 #ifdef __APPLE__
-// macOS's termios.h stops at B230400, and its speed_t is the rate itself.
 #define B460800 460800
 #define B921600 921600
 #define B2000000 2000000
 #define B4000000 4000000
 #endif
 
-// ─────────────────────────────────────────────────────────────────────────────
-// Helper: map an integer baud rate to a POSIX speed_t constant
-// ─────────────────────────────────────────────────────────────────────────────
 static speed_t baud_to_speed(int baud)
 {
   switch (baud) {
@@ -107,15 +95,12 @@ static speed_t baud_to_speed(int baud)
   }
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
-
 class DjiSerialBridge : public rclcpp::Node
 {
 public:
   explicit DjiSerialBridge(const rclcpp::NodeOptions & options)
   : rclcpp::Node("dji_serial_bridge", options)
   {
-    // ── Parameters ────────────────────────────────────────────────────────
     declare_parameter<std::string>("device", "/dev/ttyTHS1");
     declare_parameter<int>("baudrate", 115200);
     declare_parameter<int>("read_poll_ms", 10);
@@ -136,7 +121,7 @@ public:
 
     const auto device = get_parameter("device").as_string();
     const auto baudrate = get_parameter("baudrate").as_int();
-    // 8N1: 10 bits on the wire per byte.
+    // 8N1: 10 wire bits per byte.
     byte_wire_ns_ = 10 * 1000000000LL / std::max<int64_t>(baudrate, 1);
     device_ = device;
     baudrate_ = static_cast<int>(baudrate);
@@ -149,7 +134,6 @@ public:
       throw std::invalid_argument("diag_interval_s must be nonnegative (0 disables)");
     }
 
-    // ── Pre-open device diagnostics ───────────────────────────────────────
     struct stat sb{};
     if (::stat(device.c_str(), &sb) != 0) {
       RCLCPP_FATAL(get_logger(),
@@ -157,14 +141,12 @@ public:
                          device.c_str(), strerror(errno));
       throw std::runtime_error("Serial device not found: " + device);
     }
-    // Check it's a character device
     if (!S_ISCHR(sb.st_mode)) {
       RCLCPP_FATAL(get_logger(),
                          "Path '%s' exists but is NOT a character device (mode=0%o)",
                          device.c_str(), sb.st_mode);
       throw std::runtime_error("Not a character device: " + device);
     }
-    // Warn if we don't have read+write permission
     if (::access(device.c_str(), R_OK | W_OK) != 0) {
       RCLCPP_WARN(get_logger(),
                         "Permission check on '%s' failed: %s  "
@@ -175,7 +157,6 @@ public:
                         "Device '%s' exists and is readable/writable", device.c_str());
     }
 
-    // ── Serial port ───────────────────────────────────────────────────────
     serial_fd_ = ::open(device.c_str(), O_RDWR | O_NOCTTY | O_NONBLOCK);
     if (serial_fd_ < 0) {
       throw std::runtime_error(
@@ -193,9 +174,7 @@ public:
                     "Serial port configured: %ld baud, 8N1, no flow control, raw mode",
                     baudrate);
     // Keep O_NONBLOCK: a validated decision must never wait in a blocking write.
-    // poll() handles receive readiness; see UART_PROTOCOL.md#jetson--mcb-freshness.
 
-    // ── Publishers  (MCB → Jetson) ────────────────────────────────────────
     pose_pub_ = create_publisher<dji_serial_bridge::msg::RobotPose>(
             "~/pose", rclcpp::SensorDataQoS());
     ref_sys_pub_ = create_publisher<dji_serial_bridge::msg::RefSysStatus>(
@@ -221,7 +200,6 @@ public:
           return result;
         });
       ack_pub_ = create_publisher<dji_serial_bridge::msg::SimFrameAck>("~/sim_frame_ack", 32);
-      // One Header per outgoing frame decision, sent or dropped, for the lockstep chains.
       for (const char * name : {"nav_goal", "cv_target", "target_state", "relocalize", "ping"}) {
         tx_ack_pubs_[name] = create_publisher<std_msgs::msg::Header>(
           std::string("~/tx_ack/") + name, rclcpp::QoS(100).reliable());
@@ -302,7 +280,6 @@ public:
         });
     }
 
-    // ── Subscribers (Jetson → MCB) ────────────────────────────────────────
     using std::placeholders::_1;
 
     nav_goal_sub_ = create_subscription<geometry_msgs::msg::PointStamped>(
@@ -329,9 +306,6 @@ public:
                     "Subscribers ready: ~/nav_goal  ~/cv_target  ~/target_state  ~/relocalize  "
                     "~/ping_to_mcb");
 
-    // ── Diagnostic timer ──────────────────────────────────────────────────
-    // Fires every diag_interval_s seconds and prints a stats summary so you
-    // can see at a glance whether bytes / frames are actually flowing.
     if (diag_s > 0) {
       diag_timer_ = create_wall_timer(
         std::chrono::seconds(diag_s),
@@ -345,7 +319,6 @@ public:
     updater_->setHardwareID(device);
     updater_->add("Serial link", this, &DjiSerialBridge::diagnose);
 
-    // ── Read thread ───────────────────────────────────────────────────────
     running_.store(true);
     read_thread_ = std::thread(&DjiSerialBridge::read_loop, this, poll_ms);
 
@@ -371,12 +344,6 @@ public:
   }
 
 private:
-  // ═══════════════════════════════════════════════════════════════════════
-  // Diagnostic stats
-  // ═══════════════════════════════════════════════════════════════════════
-
-  // All counters are relaxed-atomic so the read thread can increment them
-  // without acquiring the write mutex, and the timer can read them safely.
   std::atomic<uint64_t> bytes_rx_{0};
   std::atomic<uint64_t> frames_rx_{0};
   std::atomic<uint64_t> crc8_errors_{0};
@@ -393,18 +360,11 @@ private:
   std::atomic<uint64_t> tx_short_writes_{0};
   std::atomic<uint64_t> tx_reopens_{0};
   std::atomic<bool> tx_dead_{false};
-  // Last raw-aim POSE x/y, cached so relocalize_callback can log it beside
-  // the navigation fix (different frames once a navigation offset exists).
-  // Written on the serial read thread, read on the executor thread: atomic.
   std::atomic<float> last_pose_x_{0.0f};
   std::atomic<float> last_pose_y_{0.0f};
   std::atomic<bool> have_pose_{false};
-  // Last odom_status byte seen, so handle_pose logs transitions, not every frame.
   std::atomic<uint8_t> last_odom_status_{0};
-  // Consecutive poll() calls that returned 0 (no data).
-  // Resets to 0 the moment any byte arrives.
   std::atomic<uint64_t> silent_polls_{0};
-  // Wire time of one byte at the configured baud; see frame_stamp().
   int64_t byte_wire_ns_{0};
 
   rclcpp::Clock log_clock_{RCL_STEADY_TIME};
@@ -468,7 +428,6 @@ private:
     const uint64_t ptx = ping_msgs_tx_.load(std::memory_order_relaxed);
     const uint64_t sil = silent_polls_.load(std::memory_order_relaxed);
 
-    // Pick a severity level depending on whether anything is flowing
     if (brx == 0 && frames_rx_.load() == 0) {
       RCLCPP_WARN(get_logger(),
                         "── DIAG ─────────────────────────────────────────────────\n"
@@ -505,10 +464,6 @@ private:
     }
   }
 
-  // ═══════════════════════════════════════════════════════════════════════
-  // Serial port helpers
-  // ═══════════════════════════════════════════════════════════════════════
-
   bool configure_serial(int fd, int baudrate_hz)
   {
     struct termios tty;
@@ -539,8 +494,6 @@ private:
       return false;
     }
 
-    // Flush Tegra UART hardware FIFO after config — prevents stale DMA
-    // bytes from before baud rate was set corrupting the first frame.
     tcflush(fd, TCIOFLUSH);
     return true;
   }
@@ -551,8 +504,7 @@ private:
       std::chrono::steady_clock::now().time_since_epoch()).count();
   }
 
-  // Read thread only: give up a port that reported an error or hangup. service_tx()
-  // reopens it with the watchdog's backoff.
+  // Read thread only.
   void close_failed_port()
   {
     int old_fd;
@@ -565,9 +517,8 @@ private:
     ::close(old_fd);
   }
 
-  // Read thread only, which alone replaces serial_fd_. Writers see -1 and drop
-  // their frame while the port is closed, so close/open never block them.
-  // Returns true if the port was closed or reopened.
+  // Read thread only: it alone replaces serial_fd_. Writers see -1 and drop their frame,
+  // so close/open never block them.
   bool service_tx()
   {
     // Coordinated simulation drains the PTY only at its own steps.
@@ -626,14 +577,8 @@ private:
     return true;
   }
 
-  // ═══════════════════════════════════════════════════════════════════════
-  // Write path — called from subscriber callbacks (executor thread)
-  // ═══════════════════════════════════════════════════════════════════════
-
-  // Coordinated simulation with `sim_tx_queue`: frames wait here until the coordinator's
-  // flush for a hold, then go out sorted by (type, stamp, arrival) and gated on the hold
-  // time, so neither which producer won a race nor a clock this process has not received
-  // yet decides what reaches the PTY, or its order. Otherwise a frame goes out at once.
+  // With `sim_tx_queue`, frames wait for the coordinator's flush and go out sorted, so a
+  // producer race never decides what reaches the PTY.
   struct PendingTx
   {
     McbMsgType type;
@@ -688,7 +633,7 @@ private:
     flushed_pub_->publish(flush);
   }
 
-  // A negative time samples the clock under the write lock; flushes carry their hold time.
+  // now_ns < 0 samples the clock under the write lock.
   bool emit_frame(
     McbMsgType msg_type,
     const uint8_t *payload,
@@ -720,10 +665,8 @@ private:
     frame.push_back(static_cast<uint8_t>((crc16 >> 8) & 0xFF));
 
     if (msg_type == McbMsgType::CV_TARGET || msg_type == McbMsgType::TARGET_STATE) {
-      // No software TX backlog may sit ahead of a stamped wire decision.
-      // Coordinated simulation models that backlog on the simulation clock
-      // (the relay drains the PTY only at its own steps, so TIOCOUTQ would
-      // reflect scheduling, not the 8N1 wire).
+      // Drop, don't queue: a backlog would age the decision. In coordinated simulation
+      // TIOCOUTQ reflects the relay's steps, not the wire, so the wire is modelled instead.
       bool ok = decision_stamp != nullptr;
       if (ok && coordinated_) {
         ok = now_ns >= tx_wire_free_ns_;
@@ -732,7 +675,6 @@ private:
         ok = ::ioctl(serial_fd_, TIOCOUTQ, &pending) == 0 && pending == 0;
       }
       if (ok) {
-        // One clock value serves the freshness gate and both wire ages.
         int64_t state_age_ns = 0;
         int64_t detection_age_ns = 0;
         ok = dji_bridge::stamp_age_ns(
@@ -777,7 +719,6 @@ private:
       return false;
     }
     if (coordinated_) {
-      // The wire is busy until this frame's last byte has been sent.
       tx_wire_free_ns_ = std::max(tx_wire_free_ns_, now_ns) +
         static_cast<int64_t>(frame.size()) * byte_wire_ns_;
     }
@@ -786,10 +727,6 @@ private:
                      static_cast<unsigned>(msg_type), hdr.seq, payload_len, frame.size());
     return true;
   }
-
-  // ═══════════════════════════════════════════════════════════════════════
-  // Read path — dedicated thread
-  // ═══════════════════════════════════════════════════════════════════════
 
   void read_loop(int poll_ms)
   {
@@ -804,13 +741,10 @@ private:
     rx_read_ns.reserve(512);
     uint8_t chunk[256];
 
-    // We log a "still no data" warning after this many consecutive silent polls.
-    // With poll_ms=10 this fires after ~1 second of silence.
     static constexpr uint64_t SILENCE_WARN_POLLS = 100;
 
     while (running_.load()) {
       if (service_tx()) {
-        // A frame cut by the reopen must not swallow the next one.
         rx_buf.clear();
         rx_read_ns.clear();
       }
@@ -824,10 +758,7 @@ private:
         break;
       }
       if (ret == 0) {
-        // poll timed out — no data this interval
         const uint64_t sil = ++silent_polls_;
-        // Emit a one-time notice on the first prolonged silence so the
-        // user knows bytes are simply not arriving.
         if (sil == SILENCE_WARN_POLLS) {
           RCLCPP_WARN(
             get_logger(),
@@ -846,7 +777,6 @@ private:
         if (n > 0) {
           const uint64_t prev = bytes_rx_.fetch_add(
                         static_cast<uint64_t>(n), std::memory_order_relaxed);
-          // Log first byte arrival and then periodically every 1 KB
           if (prev == 0) {
             RCLCPP_INFO(get_logger(),
                                     "read_loop: first bytes received from MCB! (%zd B)", n);
@@ -857,7 +787,7 @@ private:
           }
           silent_polls_.store(0, std::memory_order_relaxed);
           rx_buf.insert(rx_buf.end(), chunk, chunk + n);
-          // Bytes behind this one in the chunk crossed the wire after it did.
+          // Bytes behind this one crossed the wire after it did.
           const int64_t read_ns = now().nanoseconds();
           for (ssize_t behind = n - 1; behind >= 0; --behind) {
             rx_read_ns.push_back(read_ns - behind * byte_wire_ns_);
@@ -890,7 +820,6 @@ private:
                     bytes_rx_.load(), frames_rx_.load());
   }
 
-  // Scan rx_buf for complete, CRC-validated DJI frames and dispatch them.
   // read_ns runs parallel to buf: the latest each byte can have arrived.
   void process_rx_buffer(std::vector<uint8_t> & buf, std::vector<int64_t> & read_ns)
   {
@@ -901,7 +830,6 @@ private:
       };
 
     while (buf.size() >= MIN_FRAME) {
-      // ── 1. Hunt for frame head ──────────────────────────────────────
       if (buf[0] != FRAME_HEAD) {
         RCLCPP_DEBUG(get_logger(),
                              "process_rx_buffer: skipping byte 0x%02x (not FRAME_HEAD 0xA5)",
@@ -910,7 +838,6 @@ private:
         continue;
       }
 
-      // ── 2. Parse and CRC8-validate the header ──────────────────────
       FrameHeader hdr;
       std::memcpy(&hdr, buf.data(), sizeof(FrameHeader));
 
@@ -924,14 +851,12 @@ private:
         continue;
       }
 
-      // DEBUG is the longest message. A longer length is a false head that passed the
-      // 8-bit CRC; waiting for up to 65535 bytes would silence the link for 20 s.
+      // A longer length is a false head that passed CRC8; waiting for it would silence the link.
       if (hdr.dataLength > DEBUG_MAX_PAYLOAD) {
         drop(1);
         continue;
       }
 
-      // ── 3. Wait until the full frame has arrived ────────────────────
       size_t total_len = sizeof(FrameHeader) + hdr.dataLength + 2u;
       if (buf.size() < total_len) {
         RCLCPP_DEBUG(get_logger(),
@@ -940,7 +865,6 @@ private:
         break;
       }
 
-      // ── 4. Validate CRC16 over header + payload ─────────────────────
       size_t crc16_idx = sizeof(FrameHeader) + hdr.dataLength;
       uint16_t recv_crc16 = static_cast<uint16_t>(buf[crc16_idx]) |
         (static_cast<uint16_t>(buf[crc16_idx + 1]) << 8);
@@ -956,7 +880,6 @@ private:
         continue;
       }
 
-      // ── 5. Dispatch ─────────────────────────────────────────────────
       const uint8_t *payload = buf.data() + sizeof(FrameHeader);
       RCLCPP_DEBUG(get_logger(),
                          "process_rx_buffer: valid frame  seq=%u  msgType=%u  dataLen=%u",
@@ -975,7 +898,6 @@ private:
         }
       }
 
-      // ── 6. Consume the frame ────────────────────────────────────────
       drop(total_len);
     }
   }
@@ -1051,9 +973,6 @@ private:
     }
   }
 
-  // When the MCB started sending a frame: the read time of its last byte,
-  // less the whole frame's wire time. USB-serial latency is not taken off
-  // (see UART_PROTOCOL.md, the MCB-to-Jetson section).
   rclcpp::Time frame_stamp(int64_t send_start_ns) const
   {
     return rclcpp::Time(send_start_ns, get_clock()->get_clock_type());
@@ -1082,11 +1001,6 @@ private:
     }
   }
 
-  // ═══════════════════════════════════════════════════════════════════════
-  // Incoming message handlers  (MCB → Jetson)
-  // ═══════════════════════════════════════════════════════════════════════
-
-  // Names for PosePayload::odom_status, for logs only.
   static const char * odom_status_name(uint8_t s)
   {
     switch (s) {
@@ -1110,7 +1024,6 @@ private:
     PosePayload raw{};
     std::memcpy(&raw, payload, sizeof(raw));
 
-    // Cache raw POSE coordinates for diagnostics; RELOCALIZE does not overwrite them.
     last_pose_x_.store(raw.x, std::memory_order_relaxed);
     last_pose_y_.store(raw.y, std::memory_order_relaxed);
     have_pose_.store(true, std::memory_order_relaxed);
@@ -1124,10 +1037,8 @@ private:
     msg.vel_y = raw.vel_y;
     msg.head_pitch = raw.head_pitch;
     msg.head_yaw = raw.head_yaw;
-    // chassis_yaw/_rate stay 0 until POSE carries them (UART_PROTOCOL.md).
     msg.odom_status = raw.odom_status;
 
-    // Pose arrives at 90 Hz, so log the status byte only when it moves.
     const uint8_t prev_status =
       last_odom_status_.exchange(raw.odom_status, std::memory_order_relaxed);
     if (raw.odom_status != prev_status) {
@@ -1196,9 +1107,6 @@ private:
     const uint64_t count =
       ref_sys_msgs_pub_.fetch_add(1, std::memory_order_relaxed) + 1;
 
-    // Sample ref_sys logs every five seconds. debug_log_ is cached from the
-    // parameter at construction -- this runs on the serial read thread at
-    // 10 Hz, so don't do a parameter lookup per frame.
     if (debug_log_) {
       RCLCPP_INFO_THROTTLE(get_logger(), log_clock_, 5000,
                         "[ref_sys RX #%lu] stage=%u time_rem=%u hp=%u robot_id=%u "
@@ -1246,12 +1154,6 @@ private:
     ping_pub_->publish(msg);
   }
 
-  // ═══════════════════════════════════════════════════════════════════════
-  // Subscriber callbacks  (Jetson → MCB)
-  // ═══════════════════════════════════════════════════════════════════════
-
-  // Coordinated simulation only: echo the decision stamp after write/drop or queue
-  // handoff. With sim_tx_queue, sim_tx_flushed separately marks batch processing.
   void tx_ack(const char * name, const builtin_interfaces::msg::Time * stamp)
   {
     if (!coordinated_) {return;}
@@ -1260,7 +1162,6 @@ private:
     tx_ack_pubs_.at(name)->publish(h);
   }
 
-  // The wire carries no stamp, so the header stops here.
   void nav_goal_callback(const geometry_msgs::msg::PointStamped::SharedPtr msg)
   {
     NavGoalPayload p{};
@@ -1325,7 +1226,6 @@ private:
     tx_ack("relocalize", nullptr);
     if (ok) {
       const uint64_t count = relocalize_msgs_tx_.fetch_add(1, std::memory_order_relaxed) + 1;
-      // Raw aim pose and corrected navigation position are different frames.
       if (have_pose_.load(std::memory_order_relaxed)) {
         RCLCPP_INFO(get_logger(),
                             "[relocalize TX #%lu] raw aim pose (last received): "
@@ -1346,7 +1246,6 @@ private:
     }
   }
 
-  // The wire carries no stamp, so the header stops here.
   void ping_callback(const dji_serial_bridge::msg::Ping::SharedPtr msg)
   {
     PingPayload p{};
@@ -1366,10 +1265,6 @@ private:
                                   "Failed to send PING");
     }
   }
-
-  // ═══════════════════════════════════════════════════════════════════════
-  // Member variables
-  // ═══════════════════════════════════════════════════════════════════════
 
   using SteadyTime = std::chrono::steady_clock::time_point;
   bool coordinated_{false};
@@ -1421,8 +1316,6 @@ private:
   rclcpp::Subscription<geometry_msgs::msg::PointStamped>::SharedPtr relocalize_sub_;
   rclcpp::Subscription<dji_serial_bridge::msg::Ping>::SharedPtr ping_sub_;
 };
-
-// ─────────────────────────────────────────────────────────────────────────────
 
 int main(int argc, char *argv[])
 {

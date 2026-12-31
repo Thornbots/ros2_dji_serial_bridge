@@ -18,9 +18,6 @@
 
 namespace dji_bridge
 {
-// Decision stamps and now use the same ROS clock, including use_sim_time.
-// Reject unknown, malformed and future stamps; never re-stamp a decision.
-// On success age_ns is now - stamp (>= 0).
 inline bool stamp_age_ns(int32_t sec, uint32_t nanosec, int64_t now_ns, int64_t * age_ns)
 {
   constexpr int64_t kSecondNs = 1000000000LL;
@@ -35,7 +32,7 @@ inline bool stamp_age_ns(int32_t sec, uint32_t nanosec, int64_t now_ns, int64_t 
   return true;
 }
 
-// Fresh means younger than 200 ms; exactly 200 ms is expired.
+// Exactly 200 ms is expired.
 inline bool cv_target_is_fresh(int32_t sec, uint32_t nanosec, int64_t now_ns)
 {
   constexpr int64_t kMaxAgeNs = 200000000LL;
@@ -43,7 +40,6 @@ inline bool cv_target_is_fresh(int32_t sec, uint32_t nanosec, int64_t now_ns)
   return stamp_age_ns(sec, nanosec, now_ns, &age_ns) && age_ns < kMaxAgeNs;
 }
 
-// Wire age: nearest millisecond, saturating at 65535.
 inline uint16_t age_ms_saturated(int64_t age_ns)
 {
   constexpr int64_t kMs = 1000000LL;

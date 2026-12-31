@@ -11,7 +11,6 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
-"""Exercise coordinated and ordinary bridge receive paths through a real PTY."""
 import os
 import pty
 import signal
@@ -87,7 +86,7 @@ def exercise(mode):
     try:
         wait(lambda: node.count_publishers('/dji_serial_bridge/ping_from_mcb') > 0 and
              (mode == 'normal' or pub.get_subscription_count() > 0))
-        time.sleep(0.5)  # Let discovery of the newly started process replace departed endpoints.
+        time.sleep(0.5)  # let discovery replace the departed endpoints
         if mode == 'normal':
             os.write(master, frame(0, 7))
             wait(lambda: len(pings) == 1)

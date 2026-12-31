@@ -12,10 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// LD_PRELOAD shim: makes FAKE_UART_DEVICE's first FAKE_UART_DEAD_OPENS opens act
-// like #58's ttyTHS1. Writes queue up to 4095 bytes, never drain, then return
-// EAGAIN; RX is untouched. FAKE_UART_EAGAIN_AT=N fails only the Nth write.
-// Closing with output still queued (a 30 s wait in the kernel) is reported.
+// LD_PRELOAD shim: FAKE_UART_DEVICE's first FAKE_UART_DEAD_OPENS opens queue writes and
+// never drain. FAKE_UART_EAGAIN_AT=N fails only the Nth write.
 #include <dlfcn.h>
 #include <fcntl.h>
 #include <sys/ioctl.h>

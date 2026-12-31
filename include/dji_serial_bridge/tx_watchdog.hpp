@@ -22,12 +22,8 @@
 namespace dji_bridge
 {
 
-// Decides when a serial port's TX is dead and may be reopened. Pure state: the
-// caller supplies steady time and the output queue size and does the I/O.
-// Dead means queued bytes did not shrink for a whole window. The UART has no
-// flow control, so an absent MCB still drains the queue and never looks dead.
-// Drivers that report no queue size (a pty) count as dead only when at least
-// three writes in a row fail across a whole window. see README.md, "Dead TX"
+// Dead means queued bytes did not shrink for a whole window. An absent MCB still drains
+// the queue (no flow control), so it never looks dead.
 class TxWatchdog
 {
 public:
@@ -35,12 +31,10 @@ public:
   static constexpr int64_t kMaxBackoffNs = 30000000000LL;
   static constexpr int kMinFailedWrites = 3;
 
-  // The driver may report a whole 4096-byte DMA transfer only once it ends, so
-  // the window covers two of them at slow baud rates.
+  // The driver may report a 4096-byte DMA transfer only once it ends: allow for two.
   explicit TxWatchdog(int64_t byte_wire_ns)
   : window_ns_(std::max<int64_t>(1000000000LL, 2 * 4096 * byte_wire_ns)) {}
 
-  // accepted: bytes the driver took; complete: the whole frame was taken.
   void on_write(size_t accepted, bool complete, int64_t now_ns)
   {
     accepted_ += static_cast<int64_t>(accepted);
@@ -51,7 +45,7 @@ public:
     }
   }
 
-  // pending: output queue size, or negative if unknown. True: reopen now.
+  // pending < 0: queue size unknown. Returns true to reopen now.
   bool poll(int64_t pending, int64_t now_ns)
   {
     if (pending > 0) {
@@ -71,12 +65,10 @@ public:
       failed_writes_ > 0 ? now_ns - first_failure_ns_ : 0;
     last_pending_ = std::max<int64_t>(pending, 0);
     accepted_ = 0;
-    // A link that has run clean for a while earns a fast first retry again.
     if (!dead_ && now_ns - last_reopen_ns_ >= 2 * kMaxBackoffNs) {backoff_ns_ = kMinBackoffNs;}
     return dead_ && stalled_ns_ >= window_ns_ && retry_due(now_ns);
   }
 
-  // After each reopen attempt, successful or not. dead() stays set until bytes move.
   void on_reopen(int64_t now_ns)
   {
     last_reopen_ns_ = now_ns;
@@ -94,7 +86,7 @@ public:
 
 private:
   int64_t window_ns_;
-  int64_t accepted_{0};          // since the last poll
+  int64_t accepted_{0};
   int64_t last_pending_{0};
   int64_t stalled_since_ns_{0};
   int64_t stalled_ns_{0};

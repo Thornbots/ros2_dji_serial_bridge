@@ -11,7 +11,6 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
-"""PTY integration for the read thread: false heads, same-read stamps and a lost port."""
 
 import os
 import pty
@@ -59,10 +58,9 @@ def stamp_ns(message):
 
 
 def open_port(link):
-    """Put a new pty behind the device link; return its master and slave."""
     master, slave = pty.openpty()
     os.set_blocking(master, False)
-    tty.setraw(slave)  # no echo into the wire before the bridge configures it
+    tty.setraw(slave)
     os.symlink(os.ttyname(slave), link + '.new')
     os.replace(link + '.new', link)
     return master, slave
@@ -110,14 +108,13 @@ with tempfile.TemporaryDirectory() as directory:
         spin_until(lambda: refs and goals.get_subscription_count(), 'no first frame', 15, REF)
         drain()
 
-        # A 65535-byte header with a valid CRC8 must not hold back the frames behind it.
         for kind in (2, 3, 99):
             refs.clear()
             os.write(master, header(kind, 0xffff) + REF * 5)
             spin_until(lambda: len(refs) == 5, f'false head of type {kind} blocked reading')
         print('PASS false head: the 5 frames behind it were published')
 
-        # One write() is one read() here, bar scheduling: the pose ended a REF_SYS earlier.
+        # One write() is one read() here: the pose ended a REF_SYS earlier.
         gaps = []
         for _ in range(9):
             refs.clear()
@@ -129,7 +126,6 @@ with tempfile.TemporaryDirectory() as directory:
         assert apart == len(POSE) * BYTE_NS, (apart, len(POSE) * BYTE_NS)
         print(f'PASS same read: send starts {apart / 1e6:.3f} ms apart')
 
-        # Unplug and replug: both directions return without a restart.
         os.close(master)
         os.close(slave)
         spin_until(lambda: 'disconnected?' in log(), 'hangup not seen')
