@@ -127,3 +127,8 @@ TARGET_STATE drop while an earlier frame would still be on the modelled wire.
 With `sim_tx_queue` the ack means queued: the coordinator sends `~/sim_tx_flush`,
 the bridge writes that batch in sorted order and publishes `~/sim_tx_flushed`.
 Dead-TX recovery is off, and a read error stops reading instead of reconnecting.
+
+## Licence
+
+[GPL 3.0](LICENSE) or later. The messages in `msg` are under
+[Apache 2.0](https://www.apache.org/licenses/LICENSE-2.0), so nodes that link NVIDIA's closed libraries can use them.
