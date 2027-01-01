@@ -1,0 +1,15 @@
+[package]
+name = "thornbots_ros"
+version = "0.0.0"
+edition = "2021"
+rust-version = "1.85"
+license = "GPL-3.0-or-later"
+publish = false
+
+[dependencies]
+# No API stability promise: bump on purpose, with every package's node tests.
+rclrs = "=0.8.0"
+ros-env = "=0.3.0"
+rosidl_runtime_rs = "0.7"
+signal-hook = "0.3"
+yaml-rust2 = { version = "0.13", default-features = false }
