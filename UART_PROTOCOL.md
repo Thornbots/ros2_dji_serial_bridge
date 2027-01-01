@@ -32,7 +32,7 @@ control; only RELOCALIZE is acknowledged (PING 7).
 |---|---|---|---|---|---|---|---|
 | 0 | `NAV_GOAL` | Jetson → MCB | `NavGoalPayload` | 8 | `~/nav_goal` | `geometry_msgs/PointStamped` | on publish |
 | 1 | `CV_TARGET` | Jetson → MCB | `CvTargetPayload` | 13 | `~/cv_target` | `CVTarget` | on publish, idle only |
-| 2 | `POSE` | MCB → Jetson | `PosePayload` | 25 | `~/pose` | `RobotPose` | 90 Hz |
+| 2 | `POSE` | MCB → Jetson | `PosePayload` | 25 | `~/pose` | `RobotPose` | 100 Hz |
 | 3 | `REF_SYS` | MCB → Jetson | `RefSysPayload` | 11 | `~/ref_sys` | `RefSysStatus` | 10 Hz |
 | 4 | `RELOCALIZE` | Jetson → MCB | `RelocalizePayload` | 8 | `~/relocalize` | `geometry_msgs/PointStamped` | on correction |
 | 5 | `PING` | both | `PingPayload` | 1 | `~/ping_to_mcb`, `~/ping_from_mcb` | `Ping` | on publish / echo |
@@ -41,7 +41,8 @@ control; only RELOCALIZE is acknowledged (PING 7).
 
 Unqualified types are `dji_serial_bridge/msg`. Topics are in the bridge's
 private namespace. NAV_GOAL, RELOCALIZE and PING are reliable, depth 10; the rest use
-SensorDataQoS. The MCB nominally sends nine POSE then one REF_SYS, one per 10 ms. Both
+SensorDataQoS. The MCB nominally sends POSE every 10 ms and a REF_SYS after every tenth, in
+the same slot: a skipped POSE would hold up the pictures that wait for it. Both
 sides drop an unknown `msgType` or a wrong-size payload; the bridge logs it.
 
 ![Field frame, team starts and robot frames, top view](docs/field_frame.svg)
