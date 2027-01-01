@@ -1,5 +1,6 @@
 # One armor plate from the YOLO26 detector, in letterboxed network-input pixels.
-# Keypoints: outer light-bar ends, top-left, top-right, bottom-right, bottom-left in the image.
+# Keypoints: outer light-bar ends in the panel's own order seen from the front, top-left, top-right,
+# bottom-right, bottom-left. A rolled panel keeps this order, so it can differ from image order.
 std_msgs/Header header  # stamp = capture time of the source image; frame_id = colour camera frame
 
 float32 center_x
