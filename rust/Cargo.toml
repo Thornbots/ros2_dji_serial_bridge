@@ -1,0 +1,21 @@
+[workspace]
+members = ["rosbag_tools", "thornbots_ros"]
+
+[package]
+name = "dji_serial_bridge_nodes"
+version = "0.0.0"
+edition = "2021"
+rust-version = "1.85"
+license = "GPL-3.0-or-later"
+publish = false
+
+[dependencies]
+nix = { version = "0.32", default-features = false, features = ["fs", "ioctl", "poll", "term"] }
+rclrs = "=0.8.0"
+ros-env = "=0.3.0"
+signal-hook = "0.3"
+thornbots_ros = { path = "thornbots_ros" }
+yaml-rust2 = { version = "0.13", default-features = false }
+
+[profile.release]
+debug = 1

@@ -1,7 +1,7 @@
 # MCB ↔ Jetson UART protocol
 
 The contract for MCB firmware, this bridge and the sim MCB emulator. Structs:
-`include/dji_serial_bridge/dji_protocol.hpp` and MCBV3's `JetsonSubsystem.hpp`.
+`rust/src/protocol.rs` and MCBV3's `JetsonSubsystem.hpp`.
 Change all three together
 ([firmware coordination](README.md#mcb-firmware-coordination)); there is no
 old-format fallback or version negotiation.
@@ -21,7 +21,7 @@ Little-endian, packed, no padding; 115200 baud 8N1.
 ```
 
 Frame size is payload + 9; offsets below are from the payload start. CRCs are
-Taproot's DJI ones (`crc_dji.cpp`): CRC-8 poly 0x31 (0x8C reflected), init 0xFF;
+Taproot's DJI ones (`rust/src/crc.rs`): CRC-8 poly 0x31 (0x8C reflected), init 0xFF;
 CRC-16 poly 0x1021 (0x8408 reflected), init 0xFFFF; both reflected, no final XOR. The Jetson increments
 `seq`, the MCB sends 0. No link-level acknowledgement, retransmission or flow
 control; only RELOCALIZE is acknowledged (PING 7).

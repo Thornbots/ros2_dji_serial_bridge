@@ -2,6 +2,7 @@ devel/
 logs/
 build/
 bin/
+!/rust/src/bin/
 lib/
 msg_gen/
 srv_gen/
@@ -43,3 +44,5 @@ qtcreator-*
 .#*
 
 CATKIN_IGNORE
+
+/rust/target/
