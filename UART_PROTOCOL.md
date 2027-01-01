@@ -123,15 +123,18 @@ and makes no hit turn while assigned.
 sends one frame per manager message.
 
 - **Assign** (`valid`) once the selected track's propagated YOLO confidence
-  reaches `assign_confidence` and model and covariance are finite (variances
-  ≥ 0). No dwell or convergence gate.
-- A new track id that reaches `assign_confidence` replaces the assignment directly.
+  reaches `assign_confidence`, model and covariance are finite (variances
+  ≥ 0), and each standard deviation (largest axis) with a nonzero limit is
+  within it: position `max_assign_position_std_m`, velocity `max_assign_velocity_std_mps`,
+  yaw rate `max_assign_yaw_rate_std_rps` (all 0, off, by default). No dwell.
+- A new track id that qualifies to assign replaces the assignment directly.
 - **Update** (`valid`) at once for drift beyond
   `drift_tolerance_m`, else **refresh** at 5 Hz while detections arrive. Drift
   compares the last frame sent, propagated with the MCB's model, with the current
   estimate (center or matched panel, now and `drift_horizon_s` ahead). Don't
   raise it toward 100 mm: the held model sits off the 67.5 mm panel half-width.
-- **Clear** at once when confidence falls to `clear_confidence`, the track is
+- **Clear** at once when confidence falls to `clear_confidence`, a standard
+  deviation exceeds its limit × `uncertainty_clear_ratio` (1.5), the track is
   retired, the numbers become invalid or a new track doesn't qualify. A filter reset
   that keeps the same id clears before reassigning.
   A clear has `valid=0`, zero model and confidence, the released track id and a
@@ -151,7 +154,8 @@ The MCB:
 - releases the target to WAITING FOR TARGET **0.6 s** (inclusive) after the
   last accepted assignment frame, on its receipt clock. CV_TARGET and malformed
   frames neither extend nor end that;
-- does not gate firing on `confidence` or `detection_age_ms`.
+- does not gate firing on `confidence` or `detection_age_ms`, and receives no
+  covariance: the Jetson handles all uncertainty, whichever estimator produces it.
 
 ### Jetson → MCB freshness
 
